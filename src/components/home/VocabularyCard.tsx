@@ -27,11 +27,14 @@ export const VocabularyCard: React.FC<VocabularyCardProps> = ({
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    let copyText = `Artinya ini apa Word: ${item.word} (${item.partOfSpeech})\n`;
+    const pos = item.partOfSpeech || (item.word.includes(" ") ? "phrase" : "vocabulary");
+    let copyText = `Word: ${item.word} (${pos})\n`;
     if (item.pronunciation) {
       copyText += `Pronunciation: ${item.pronunciation}\n`;
     }
-    copyText += `Meaning: ${item.meaning}\n`;
+    if (item.meaning) {
+      copyText += `Meaning: ${item.meaning}\n`;
+    }
     
     if (translations[item.id]?.word) {
       copyText += `Translation: ${translations[item.id].word}\n`;
@@ -68,7 +71,7 @@ export const VocabularyCard: React.FC<VocabularyCardProps> = ({
           </div>
           <div className="flex items-center gap-1.5">
             <span className="inline-flex px-3 py-1 text-xs font-semibold text-indigo-600 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-900/50 rounded-full whitespace-nowrap mr-1">
-              {item.partOfSpeech}
+              {item.partOfSpeech || (item.word.includes(" ") ? "phrase" : "vocabulary")}
             </span>
             <button
               type="button"
@@ -113,7 +116,13 @@ export const VocabularyCard: React.FC<VocabularyCardProps> = ({
               )}
               <p className="text-sm text-gray-600 dark:text-neutral-300">
                 <span className="font-medium text-gray-700 dark:text-neutral-200">Meaning:</span>{" "}
-                {item.meaning}
+                {item.meaning ? (
+                  item.meaning
+                ) : (
+                  <span className="text-gray-400 dark:text-neutral-400 italic">
+                    Definisi belum tersedia — gunakan tombol Translate di bawah
+                  </span>
+                )}
               </p>
               {item.example && (
                 <div className="pt-3 border-t border-gray-100 dark:border-neutral-700">

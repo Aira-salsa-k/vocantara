@@ -1,214 +1,163 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { User } from "firebase/auth";
 import {
   collection,
-  addDoc,
   serverTimestamp,
   query,
   where,
   getDocs,
   deleteDoc,
   doc,
+  writeBatch,
+  Timestamp,
 } from "firebase/firestore";
 import { db } from "../firebase";
-import { Vocabulary } from "../types/vocabulary";
+import type { NewVocabulary, Vocabulary } from "../types/vocabulary";
 import Swal from "sweetalert2";
-import { OFFLINE_WORDLIST } from "../data/offlineWordList";
+import {
+  generateVocabulary,
+  isAbortError,
+  type GeneratedVocabulary,
+} from "../services/vocabularyService";
+import { useVocabularyStore } from "../store/useVocabularyStore";
 
-// ─── Helper: pick N random words from offline list ──────────────────────────
-const getOfflineRandomWords = (count: number, existingWords: Set<string>): string[] => {
-  // Deduplicate offline list just in case
-  const uniqueOfflineWords = Array.from(new Set(OFFLINE_WORDLIST));
-  
-  // Filter out words that user already has
-  const availableWords = uniqueOfflineWords.filter(
-    (word) => !existingWords.has(word.toLowerCase())
+const VOCABULARY_COLLECTION = "vocabulary";
+const WORDS_PER_GENERATE = 5;
+
+const toast = Swal.mixin({
+  toast: true,
+  position: "top-end",
+  showConfirmButton: false,
+  timer: 3500,
+  timerProgressBar: true,
+});
+
+const sortByNewest = (list: Vocabulary[]): Vocabulary[] =>
+  [...list].sort((a, b) => {
+    const dateA = a.createdAt?.toDate?.() || new Date(0);
+    const dateB = b.createdAt?.toDate?.() || new Date(0);
+    return dateB.getTime() - dateA.getTime();
+  });
+
+/** Persists all new words in ONE round-trip and returns them with their Firestore ids. */
+const saveVocabularyBatch = async (userId: string, items: NewVocabulary[]): Promise<Vocabulary[]> => {
+  const batch = writeBatch(db);
+  const localTimestamp = Timestamp.now();
+
+  const saved = items.map((item) => {
+    const ref = doc(collection(db, VOCABULARY_COLLECTION));
+    batch.set(ref, { ...item, createdAt: serverTimestamp(), userId });
+    return { ...item, id: ref.id, createdAt: localTimestamp };
+  });
+
+  await batch.commit();
+  return saved;
+};
+
+const notifyGenerateResult = (results: GeneratedVocabulary[]) => {
+  if (results.length === 0) {
+    void toast.fire({
+      icon: "warning",
+      title: "Tidak ada kata atau frasa baru yang bisa dibuat. Coba lagi nanti.",
+    });
+    return;
+  }
+  const fromApi = results.filter((r) => r.source === "api").length;
+  if (fromApi < results.length) {
+    void toast.fire({
+      icon: "info",
+      title: "Sebagian kosakata/frasa diambil dari bank cadangan offline.",
+    });
+  }
+};
+
+export const useVocabulary = (user: User | null) => {
+  const vocabulary = useVocabularyStore((state) => state.vocabulary);
+  const loading = useVocabularyStore((state) => state.loading);
+  const setVocabulary = useVocabularyStore((state) => state.setVocabulary);
+  const setLoading = useVocabularyStore((state) => state.setLoading);
+  const prependVocabulary = useVocabularyStore((state) => state.prependVocabulary);
+  const removeVocabularyItem = useVocabularyStore((state) => state.removeVocabularyItem);
+  const clearVocabularyList = useVocabularyStore((state) => state.clearVocabularyList);
+
+  const generateAbortRef = useRef<AbortController | null>(null);
+
+  // Derived state: always in sync with `vocabulary`
+  const existingWords = useMemo(
+    () => new Set(vocabulary.map((item) => item.word.toLowerCase())),
+    [vocabulary],
   );
 
-  // If we run out of new words, fallback to all unique words
-  const pool = availableWords.length >= count ? availableWords : uniqueOfflineWords;
-
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, count);
-};
-
-// ─── Helper: fetch random words with fallback chain ──────────────────────────
-const getRandomWords = async (count = 5, existingWords: Set<string>): Promise<string[]> => {
-  // Level 1 – primary API
-  try {
-    const res = await fetch(
-      `https://random-word-api.herokuapp.com/word?number=${count}`,
-      { signal: AbortSignal.timeout(5000) }
-    );
-    if (res.ok) {
-      const words = await res.json();
-      if (Array.isArray(words) && words.length > 0) return words;
-    }
-  } catch {
-    // primary failed, try mirror
-  }
-
-  // Level 2 – mirror API
-  try {
-    const res = await fetch(
-      `https://random-word-api.vercel.app/api?words=${count}`,
-      { signal: AbortSignal.timeout(5000) }
-    );
-    if (res.ok) {
-      const words = await res.json();
-      if (Array.isArray(words) && words.length > 0) return words;
-    }
-  } catch {
-    // mirror failed, fall through to offline
-  }
-
-  // Level 3 – offline wordlist (always available)
-  console.warn("Both random word APIs failed. Using offline wordlist.");
-  return getOfflineRandomWords(count, existingWords);
-};
-
-// ─── Helper: fetch word definition ──────────────────────────────────────────
-const getWordDefinition = async (word: string) => {
-  try {
-    const res = await fetch(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${word}`,
-      { signal: AbortSignal.timeout(6000) }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data[0] ?? null;
-  } catch (error) {
-    console.error("Error fetching definition for", word, error);
-    return null;
-  }
-};
-
-const isValidDefinition = (wordData: any): boolean => {
-  const meaning = wordData?.meanings?.[0];
-  const definition = meaning?.definitions?.[0];
-  return !!(meaning && definition && definition.definition);
-};
-
-const mapToVocabulary = (wordData: any): Vocabulary => {
-  const meaning = wordData.meanings[0];
-  const definition = meaning.definitions[0];
-  return {
-    id: wordData.word,
-    word: wordData.word,
-    pronunciation: wordData.phonetics?.[0]?.text ?? "",
-    meaning: definition.definition,
-    partOfSpeech: meaning.partOfSpeech ?? "",
-    example: definition.example ?? "",
-    synonyms: definition.synonyms ?? [],
-    antonyms: definition.antonyms ?? [],
-  };
-};
-
-export const useVocabulary = (user: any) => {
-  const [loading, setLoading] = useState(false);
-  const [vocabulary, setVocabulary] = useState<Vocabulary[]>([]);
-  const [existingWords, setExistingWords] = useState<Set<string>>(new Set());
-  const [successCount, setSuccessCount] = useState(0);
-  const [errorCount, setErrorCount] = useState(0);
-
-  const fetchVocabulary = async () => {
+  const fetchVocabulary = useCallback(async (): Promise<void> => {
     if (!user) return;
     try {
-      const q = query(collection(db, "vocabulary"), where("userId", "==", user.uid));
+      const q = query(collection(db, VOCABULARY_COLLECTION), where("userId", "==", user.uid));
       const querySnapshot = await getDocs(q);
-
-      const vocabList = querySnapshot.docs.map((doc) => ({
-        ...doc.data(),
-        id: doc.id,
-      })) as Vocabulary[];
-
-      vocabList.sort((a, b) => {
-        const dateA = a.createdAt?.toDate?.() || new Date(0);
-        const dateB = b.createdAt?.toDate?.() || new Date(0);
-        return dateB.getTime() - dateA.getTime();
-      });
-
-      setVocabulary(vocabList);
-      setExistingWords(new Set(vocabList.map((item) => item.word.toLowerCase())));
+      const vocabList = querySnapshot.docs.map((d) => ({ ...d.data(), id: d.id })) as Vocabulary[];
+      setVocabulary(sortByNewest(vocabList));
     } catch (error) {
       console.error("Error fetching vocabulary:", error);
     }
-  };
+  }, [user, setVocabulary]);
 
   useEffect(() => {
-    if (user) {
-      fetchVocabulary();
-    } else {
-      // Optional: Handle guest mode or clear state
-    }
-  }, [user]);
+    void fetchVocabulary();
+  }, [fetchVocabulary]);
 
-  const handleGenerateVocabulary = async () => {
+  // Cancel any in-flight generation when the component using this hook unmounts.
+  useEffect(() => () => generateAbortRef.current?.abort(), []);
+
+  const handleGenerateVocabulary = useCallback(async () => {
+    if (generateAbortRef.current) return; // guard against double clicks
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
     setLoading(true);
-    setSuccessCount(0);
-    setErrorCount(0);
 
-    const randomWords = await getRandomWords(5, existingWords);
-    let success = 0;
-    let error = 0;
-
-    for (const word of randomWords) {
-      try {
-        const wordData = await getWordDefinition(word);
-        if (wordData && isValidDefinition(wordData)) {
-          const vocab = mapToVocabulary(wordData);
-          if (user) {
-            await addDoc(collection(db, "vocabulary"), {
-              ...vocab,
-              createdAt: serverTimestamp(),
-              userId: user.uid,
-            });
-          } else {
-            vocab.id = `guest-${Date.now()}-${Math.random()}`;
-            setVocabulary((prev) => [vocab, ...prev]);
-            setExistingWords((prev) => new Set(prev).add(vocab.word.toLowerCase()));
-          }
-          success++;
-        } else {
-          error++;
-        }
-      } catch (err) {
-        console.error("Failed to process word:", word, err);
-        error++;
-      }
-    }
-
-    setSuccessCount(success);
-    setErrorCount(error);
-    if (user) {
-      await fetchVocabulary();
-    }
-    setLoading(false);
-  };
-
-  const handleDeleteSingleVocabulary = async (vocabId: string) => {
-    const vocabToDel = vocabulary.find((v) => v.id === vocabId);
-    setVocabulary((prev) => prev.filter((v) => v.id !== vocabId));
-    if (vocabToDel) {
-      setExistingWords((prev) => {
-        const newSet = new Set(prev);
-        newSet.delete(vocabToDel.word.toLowerCase());
-        return newSet;
+    try {
+      const results = await generateVocabulary({
+        count: WORDS_PER_GENERATE,
+        existingWords,
+        signal: controller.signal,
       });
-    }
+      const items = results.map((r) => r.item);
 
-    try {
-      if (user) {
-        await deleteDoc(doc(db, "vocabulary", vocabId));
-      }
+      const newEntries: Vocabulary[] = user
+        ? await saveVocabularyBatch(user.uid, items)
+        : items.map((item) => ({ ...item, id: `guest-${crypto.randomUUID()}` }));
+
+      if (controller.signal.aborted) return;
+      // Reactive Zustand update
+      prependVocabulary(newEntries);
+      notifyGenerateResult(results);
     } catch (error) {
-      console.error("Error deleting single vocabulary:", error);
-      if (user) await fetchVocabulary();
+      if (isAbortError(error)) return;
+      console.error("Error generating vocabulary:", error);
+      void toast.fire({ icon: "error", title: "Gagal menyimpan vocabulary. Silakan coba lagi." });
+    } finally {
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+        setLoading(false);
+      }
     }
-  };
+  }, [existingWords, user, setLoading, prependVocabulary]);
 
-  const handleClearVocabulary = async () => {
+  const handleDeleteSingleVocabulary = useCallback(
+    async (vocabId: string) => {
+      removeVocabularyItem(vocabId);
+      if (!user) return;
+      try {
+        await deleteDoc(doc(db, VOCABULARY_COLLECTION, vocabId));
+      } catch (error) {
+        console.error("Error deleting single vocabulary:", error);
+        await fetchVocabulary(); // roll back to server state
+      }
+    },
+    [user, removeVocabularyItem, fetchVocabulary],
+  );
+
+  const handleClearVocabulary = useCallback(async () => {
     try {
-      Swal.fire({
+      void Swal.fire({
         title: "Clearing your data...",
         text: "Please wait a moment",
         allowOutsideClick: false,
@@ -219,14 +168,13 @@ export const useVocabulary = (user: any) => {
         },
       });
 
-      const q = query(collection(db, "vocabulary"), where("userId", "==", user?.uid));
-      const querySnapshot = await getDocs(q);
+      if (user) {
+        const q = query(collection(db, VOCABULARY_COLLECTION), where("userId", "==", user.uid));
+        const querySnapshot = await getDocs(q);
+        await Promise.all(querySnapshot.docs.map((d) => deleteDoc(d.ref)));
+      }
 
-      const deletePromises = querySnapshot.docs.map((doc) => deleteDoc(doc.ref));
-      await Promise.all(deletePromises);
-
-      setVocabulary([]);
-      setExistingWords(new Set());
+      clearVocabularyList();
 
       await Swal.fire({
         icon: "success",
@@ -240,14 +188,14 @@ export const useVocabulary = (user: any) => {
       });
     } catch (error) {
       console.error("Error clearing vocabulary:", error);
-      Swal.fire({
+      void Swal.fire({
         icon: "error",
         title: "Oops...",
         text: "Something went wrong while clearing your vocabulary.",
         confirmButtonColor: "#2563eb",
       });
     }
-  };
+  }, [user, clearVocabularyList]);
 
   return {
     vocabulary,
