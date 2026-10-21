@@ -75,6 +75,25 @@ export const SentencePracticeSection: React.FC<SentencePracticeSectionProps> = (
           Saran kalimat benar: <strong>{grammarSuggestion}</strong>
         </div>
       )}
+
+      {grammarFeedback && grammarFeedback !== "Grammar looks good!" && (
+        <div className="mt-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5 transition-colors">
+          <span className="text-base leading-none">💡</span>
+          <div>
+            <p className="font-semibold text-amber-900 dark:text-amber-100">
+              {vocabulary.length > 0 && sentenceScore === vocabulary.length
+                ? "Oke, katanya lengkap dan sudah masuk dalam poin!"
+                : (sentenceScore ?? 0) > 0
+                ? "Kata yang ditemukan sudah masuk dalam poin!"
+                : "Tetap semangat!"}
+            </p>
+            <p className="mt-0.5 text-amber-700 dark:text-amber-300">
+              Grammarnya masih salah, tapi tidak apa-apa, belajar lagi di selanjutnya!
+            </p>
+          </div>
+        </div>
+      )}
     </section>
   );
 };
+
