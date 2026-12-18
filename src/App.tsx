@@ -10,6 +10,7 @@ import Header from "./components/Header";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { ForgotPassword } from "./pages/ForgotPassword";
+import { MyWords } from "./pages/MyWords";
 
 const AppLayout = () => {
   const location = useLocation();
@@ -30,6 +31,7 @@ const AppLayout = () => {
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/" element={<Home />} />
+          <Route path="/my-words" element={<MyWords />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>

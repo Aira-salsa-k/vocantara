@@ -23,6 +23,10 @@ import { useVocabularyStore } from "../store/useVocabularyStore";
 
 const VOCABULARY_COLLECTION = "vocabulary";
 const WORDS_PER_GENERATE = 5;
+/** Firestore allows at most 500 operations per batch. */
+const MAX_BATCH_OPS = 500;
+/** uid whose vocabulary is already in the store, so remounting Home doesn't re-read it. */
+let loadedForUid: string | null = null;
 
 const toast = Swal.mixin({
   toast: true,
@@ -88,20 +92,23 @@ export const useVocabulary = (user: User | null) => {
     [vocabulary],
   );
 
-  const fetchVocabulary = useCallback(async (): Promise<void> => {
+  const fetchVocabulary = useCallback(async (force = true): Promise<void> => {
     if (!user) return;
+    // The Zustand store already holds this user's list (e.g. coming back from another page).
+    if (!force && loadedForUid === user.uid) return;
     try {
       const q = query(collection(db, VOCABULARY_COLLECTION), where("userId", "==", user.uid));
       const querySnapshot = await getDocs(q);
       const vocabList = querySnapshot.docs.map((d) => ({ ...d.data(), id: d.id })) as Vocabulary[];
       setVocabulary(sortByNewest(vocabList));
+      loadedForUid = user.uid;
     } catch (error) {
       console.error("Error fetching vocabulary:", error);
     }
   }, [user, setVocabulary]);
 
   useEffect(() => {
-    void fetchVocabulary();
+    void fetchVocabulary(false);
   }, [fetchVocabulary]);
 
   // Cancel any in-flight generation when the component using this hook unmounts.
@@ -169,9 +176,16 @@ export const useVocabulary = (user: User | null) => {
       });
 
       if (user) {
-        const q = query(collection(db, VOCABULARY_COLLECTION), where("userId", "==", user.uid));
-        const querySnapshot = await getDocs(q);
-        await Promise.all(querySnapshot.docs.map((d) => deleteDoc(d.ref)));
+        // Ids are already in the store: no need to re-read every document before deleting.
+        const ids = useVocabularyStore
+          .getState()
+          .vocabulary.map((v) => v.id)
+          .filter((id) => !id.startsWith("guest-"));
+        for (let i = 0; i < ids.length; i += MAX_BATCH_OPS) {
+          const batch = writeBatch(db);
+          ids.slice(i, i + MAX_BATCH_OPS).forEach((id) => batch.delete(doc(db, VOCABULARY_COLLECTION, id)));
+          await batch.commit();
+        }
       }
 
       clearVocabularyList();

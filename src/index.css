@@ -152,3 +152,36 @@ button {
   animation: wiggle-glow 0.4s ease-in-out;
 }
 
+
+/* ── Kata Saya ───────────────────────────────────────────── */
+a:hover .shine {
+  animation: shine-move 0.8s ease-in-out forwards;
+}
+
+/* Bar hitung mundur simpan otomatis */
+@keyframes autosave-fill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+.autosave-progress {
+  animation-name: autosave-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Animasi kecil untuk feedback quiz */
+@keyframes pop-in {
+  0% { opacity: 0; transform: translateY(6px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pop-in {
+  animation: pop-in 0.25s ease-out;
+}
+@keyframes shake-x {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+.shake-x {
+  animation: shake-x 0.4s ease-in-out;
+}

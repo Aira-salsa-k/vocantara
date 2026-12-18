@@ -1,5 +1,6 @@
 import React from "react";
-import { Loader2, Trash2 } from "lucide-react";
+import { BookOpen, Loader2, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { SparklesIcon } from "@heroicons/react/24/solid";
 
 interface HomeActionsProps {
@@ -44,6 +45,14 @@ export const HomeActions: React.FC<HomeActionsProps> = ({
               </>
             )}
           </button>
+
+          <Link
+            to="/my-words"
+            className="flex items-center justify-center gap-2 w-full sm:w-full max-w-[250px] h-10 px-6 py-2 rounded-md font-semibold text-sm text-center border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-gray-800 dark:text-neutral-100 hover:border-indigo-500 hover:text-indigo-700 dark:hover:border-indigo-400 dark:hover:text-indigo-300 transition-colors"
+          >
+            <BookOpen className="w-4 h-4" />
+            Kata Saya
+          </Link>
 
           <button
             onClick={onClear}

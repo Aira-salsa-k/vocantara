@@ -1,12 +1,33 @@
 import { useState, useEffect } from "react";
-import { query, collection, where, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase";
+import { onSnapshot } from "firebase/firestore";
+import {
+  migrateLegacyProgress,
+  progressRef,
+  type UserProgressDoc,
+} from "../services/progressService";
 
 export const levelThresholds = [
   100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000,
   3500, 4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500, 9000,
   9500, 10000,
 ];
+
+/** Users whose migration was already started in this session (avoid duplicate runs). */
+const migrationStarted = new Set<string>();
+
+const computeLevel = (wordCount: number) => {
+  let level = 0;
+  for (let i = 0; i < levelThresholds.length; i++) {
+    if (wordCount >= levelThresholds[i]) level = i + 1;
+    else break;
+  }
+  const prev = level === 0 ? 0 : levelThresholds[level - 1];
+  const next = levelThresholds[level];
+  const percent = next
+    ? Math.min(100, Math.round(((wordCount - prev) / (next - prev)) * 100))
+    : 100;
+  return { level, percent };
+};
 
 export const useProgress = (user: any) => {
   const [progressWords, setProgressWords] = useState(0);
@@ -21,56 +42,27 @@ export const useProgress = (user: any) => {
       return;
     }
 
-    const q = query(
-      collection(db, "sentencePractices"),
-      where("userId", "==", user.uid)
-    );
+    // Listens to ONE summary document instead of every practice the user ever saved.
+    const unsubscribe = onSnapshot(progressRef(user.uid), (snap) => {
+      const data = (snap.data() ?? {}) as UserProgressDoc;
 
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      let allWords: string[] = [];
-      let oldScoreSum = 0;
+      if (!data.migrated && !migrationStarted.has(user.uid)) {
+        migrationStarted.add(user.uid);
+        migrateLegacyProgress(user.uid).catch((error) => {
+          console.error("Progress migration failed:", error);
+          migrationStarted.delete(user.uid); // retry on next mount
+        });
+      }
 
-      querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        if (Array.isArray(data.matchedWords) && data.matchedWords.length > 0) {
-          allWords = allWords.concat(
-            data.matchedWords.map((w: string) => w.toLowerCase())
-          );
-        } else if (typeof data.score === "number") {
-          // Fallback: Untuk data lama yang belum menyimpan 'matchedWords', tambahkan skor lamanya agar tidak hilang
-          oldScoreSum += data.score;
-        }
-      });
-
-      const uniqueWords = Array.from(new Set(allWords));
-      const wordCount = uniqueWords.length + oldScoreSum;
-
+      const wordCount = (data.words?.length ?? 0) + (data.legacyScore ?? 0);
+      const { level, percent } = computeLevel(wordCount);
       setProgressWords(wordCount);
-
-      let currentLv = 0;
-      for (let i = 0; i < levelThresholds.length; i++) {
-        if (wordCount >= levelThresholds[i]) {
-          currentLv = i + 1;
-        } else {
-          break;
-        }
-      }
-      setProgressLevel(currentLv);
-
-      const prev = currentLv === 0 ? 0 : levelThresholds[currentLv - 1];
-      const next = levelThresholds[currentLv];
-
-      let percent = 0;
-      if (next) {
-        percent = Math.min(100, Math.round(((wordCount - prev) / (next - prev)) * 100));
-      } else {
-        percent = 100;
-      }
+      setProgressLevel(level);
       setProgressPercent(percent);
     });
 
     return () => unsubscribe();
-  }, [user]);
+  }, [user?.uid]);
 
   return {
     progressWords,

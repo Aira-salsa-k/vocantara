@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore";
+import { addProgressWordsToBatch } from "../services/progressService";
 import { db } from "../firebase";
 import { Vocabulary } from "../types/vocabulary";
 import Swal from "sweetalert2";
@@ -110,8 +111,15 @@ export const useSentencePractice = (user: any, vocabulary: Vocabulary[]) => {
         createdAt: serverTimestamp(),
       };
 
+      // Nothing learned → nothing worth a write (progress only counts matched words).
+      if (matched.length === 0) return { success: true };
+
       try {
-        await addDoc(collection(db, "sentencePractices"), dataToSave);
+        // History entry + progress summary in ONE round-trip.
+        const batch = writeBatch(db);
+        batch.set(doc(collection(db, "sentencePractices")), dataToSave);
+        addProgressWordsToBatch(batch, user.uid, matched);
+        await batch.commit();
         return { success: true };
       } catch (err: any) {
         console.error("Gagal menyimpan latihan kalimat ke Firestore:", err);
