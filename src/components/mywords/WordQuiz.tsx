@@ -1,9 +1,12 @@
 import React, { useMemo, useRef, useState, useEffect } from "react";
-import { ArrowRight, Check, RotateCcw, X } from "lucide-react";
+import { ArrowRight, Check, RotateCcw, X, Zap } from "lucide-react";
 import type { CustomWord } from "../../types/customVocabulary";
 import { normalizeText } from "../../hooks/useCustomVocabulary";
 
 type Stage = "flashcard" | "input" | "result";
+
+/** How many answers the user may peek at per quiz. */
+const MAX_HINTS = 7;
 
 interface InputQuestion {
   wordId: string;
@@ -82,6 +85,8 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
   const [answer, setAnswer] = useState("");
   const [checked, setChecked] = useState<null | boolean>(null);
   const [wrongIds, setWrongIds] = useState<Set<string>>(new Set());
+  const [hintsLeft, setHintsLeft] = useState(MAX_HINTS);
+  const [hintShown, setHintShown] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [saving, setSaving] = useState(false);
@@ -100,6 +105,8 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
     setAnswer("");
     setChecked(null);
     setWrongIds(new Set());
+    setHintsLeft(MAX_HINTS);
+    setHintShown(false);
   };
 
   // ── Flashcard ──
@@ -125,8 +132,16 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
     if (!ok) setWrongIds((prev) => new Set(prev).add(question.wordId));
   };
 
+  const showHint = () => {
+    if (hintShown || hintsLeft === 0) return;
+    setHintShown(true);
+    setHintsLeft((n) => n - 1);
+    inputRef.current?.focus();
+  };
+
   const next = async () => {
     setAnswer("");
+    setHintShown(false);
     setChecked(null);
     if (qIndex + 1 < questions.length) {
       setQIndex((i) => i + 1);
@@ -208,6 +223,7 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
             </p>
             <button
               type="button"
+              data-guide="flip"
               onClick={() => setFlipped((f) => !f)}
               className="w-full h-52 [perspective:1000px] focus:outline-none"
             >
@@ -236,6 +252,7 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
                 Belum ingat
               </button>
               <button
+                data-guide="remember"
                 onClick={() => rateCard(true)}
                 disabled={!flipped}
                 className="h-11 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm disabled:opacity-40"
@@ -247,7 +264,7 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
         )}
 
         {stage === "input" && question && (
-          <form onSubmit={submitAnswer}>
+          <form onSubmit={submitAnswer} data-guide-direction={question.direction}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-gray-500 dark:text-neutral-400">
                 Soal {qIndex + 1} dari {questions.length}
@@ -261,16 +278,41 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
                 ? "Tulis kata bahasa Inggris untuk arti ini:"
                 : "Tulis arti kata ini dalam bahasa Indonesia:"}
             </p>
-            <div className="rounded-xl bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 p-6 text-center text-gray-900 dark:text-white mb-4">
+            <div className="relative rounded-xl bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 p-6 text-center text-gray-900 dark:text-white mb-4">
               <span className="block text-[0.65rem] uppercase tracking-widest text-gray-400 mb-1">
                 {question.direction === "toWord" ? "Arti" : "English"}
               </span>
               <span className="block text-3xl font-bold break-words">{question.prompt}</span>
+              {checked === null && !hintShown && (
+                <button
+                  type="button"
+                  onClick={showHint}
+                  disabled={hintsLeft === 0}
+                  aria-label={hintsLeft > 0 ? `Lihat contekan (sisa ${hintsLeft})` : "Contekan habis"}
+                  title={hintsLeft > 0 ? `Lihat contekan (sisa ${hintsLeft})` : "Contekan habis"}
+                  className="absolute top-2 right-2 w-9 h-9 rounded-full inline-flex items-center justify-center hover:bg-yellow-50 dark:hover:bg-yellow-900/30 opacity-50 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30 disabled:grayscale"
+                >
+                  <Zap size={20} className="fill-yellow-400 text-yellow-500" />
+                  <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-yellow-400 text-gray-900 text-[0.65rem] leading-4 font-bold text-center">
+                    {hintsLeft}
+                  </span>
+                </button>
+              )}
+              {hintShown && (
+                <p
+                  role="status"
+                  className="pop-in mt-2 flex items-center justify-center gap-1.5 text-sm text-gray-600 dark:text-neutral-300"
+                >
+                  <Zap size={14} className="shrink-0 fill-yellow-400 text-yellow-500" />
+                  <strong className="min-w-0 break-words">{question.answer}</strong>
+                </p>
+              )}
             </div>
 
             <input
               key={qIndex}
               ref={inputRef}
+              data-guide="answer"
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               readOnly={checked !== null}
@@ -319,6 +361,7 @@ export const WordQuiz: React.FC<WordQuizProps> = ({ words, onFinish, onClose }) 
 
             <button
               type="submit"
+              data-guide="check"
               disabled={checked === null && !answer.trim()}
               className="mt-4 w-full h-11 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition disabled:opacity-40"
             >

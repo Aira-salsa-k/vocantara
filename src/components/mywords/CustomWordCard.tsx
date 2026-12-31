@@ -5,6 +5,8 @@ import { normalizeText } from "../../hooks/useCustomVocabulary";
 import { HandwritingPad } from "./HandwritingPad";
 
 export const WRITE_TARGET = 3;
+/** How long a correct word stays in the field before it is cleared for the next try. */
+const SHOW_CORRECT_MS = 700;
 const INPUT_MODE_KEY = "vocantaraWriteMode";
 
 type InputMode = "keyboard" | "pen";
@@ -13,21 +15,31 @@ interface CustomWordCardProps {
   item: CustomWord;
   onDelete: (id: string) => void;
   onWriteCorrect: (id: string) => void;
+  /** Guide demo: always start in keyboard mode, whatever the user's saved setting. */
+  demo?: boolean;
 }
 
-export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, onWriteCorrect }) => {
+export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, onWriteCorrect, demo }) => {
   const [input, setInput] = useState("");
   const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
   const [hideMeaning, setHideMeaning] = useState(false);
   const [mode, setMode] = useState<InputMode>(
-    () => (localStorage.getItem(INPUT_MODE_KEY) as InputMode) || "keyboard",
+    () => (!demo && (localStorage.getItem(INPUT_MODE_KEY) as InputMode)) || "keyboard",
   );
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Set while a correct word is still showing in the field. */
+  const clearTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const count = Math.min(item.writeCount, WRITE_TARGET);
   const writeDone = item.writeCount >= WRITE_TARGET;
   const target = normalizeText(item.word);
 
-  useEffect(() => () => clearTimeout(feedbackTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(feedbackTimer.current);
+      clearTimeout(clearTimer.current);
+    },
+    [],
+  );
 
   const switchMode = (next: InputMode) => {
     setMode(next);
@@ -43,12 +55,24 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
 
   const markCorrect = () => {
     showFeedback("correct");
-    setInput("");
+    clearTimeout(clearTimer.current);
+    clearTimer.current = setTimeout(() => {
+      clearTimer.current = undefined;
+      setInput("");
+    }, SHOW_CORRECT_MS);
     onWriteCorrect(item.id);
   };
 
   // Keyboard: submits by itself the moment the spelling is right.
-  const handleChange = (value: string) => {
+  const handleChange = (typed: string) => {
+    let value = typed;
+    if (clearTimer.current !== undefined) {
+      // Already typing the next try: drop the finished word instead of making the user wait.
+      clearTimeout(clearTimer.current);
+      clearTimer.current = undefined;
+      if (typed.startsWith(input)) value = typed.slice(input.length);
+      else if (input.startsWith(typed)) value = "";
+    }
     setInput(value);
     setFeedback(null);
     if (normalizeText(value) === target) markCorrect();
@@ -56,7 +80,7 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim()) return;
+    if (!input.trim() || clearTimer.current !== undefined) return;
     if (normalizeText(input) === target) markCorrect();
     else showFeedback("wrong");
   };
@@ -75,7 +99,7 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
     <div
       className={`bg-white dark:bg-neutral-800 rounded-xl border shadow-sm hover:shadow-md transition-shadow p-5 flex flex-col ${
         item.mastered
-          ? "border-green-200 dark:border-green-900/60"
+          ? "border-lime-200 dark:border-lime-900/60"
           : "border-gray-100 dark:border-neutral-700"
       }`}
     >
@@ -83,7 +107,7 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
         <h3 className="text-xl font-semibold text-gray-800 dark:text-white break-words">{item.word}</h3>
         <div className="flex items-center gap-1 shrink-0">
           {item.mastered && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[0.65rem] font-bold rounded-full uppercase bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[0.65rem] font-bold rounded-full uppercase bg-lime-100 text-lime-700 dark:bg-lime-900/40 dark:text-lime-300">
               <CheckCircle2 className="w-3 h-3" /> Dikuasai
             </span>
           )}
@@ -143,7 +167,7 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
             </div>
             <span
               className={`text-xs font-bold ${
-                writeDone ? "text-green-600 dark:text-green-400" : "text-indigo-600 dark:text-indigo-300"
+                writeDone ? "text-lime-600 dark:text-lime-400" : "text-indigo-600 dark:text-indigo-300"
               }`}
             >
               {count}/{WRITE_TARGET}
@@ -156,7 +180,7 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
             <span
               key={i}
               className={`h-1.5 flex-1 rounded-full transition-colors duration-500 ${
-                i < count ? (writeDone ? "bg-green-500" : "bg-indigo-500") : "bg-gray-200 dark:bg-neutral-700"
+                i < count ? (writeDone ? "bg-lime-400/50" : "bg-indigo-500") : "bg-gray-200 dark:bg-neutral-700"
               }`}
             />
           ))}
@@ -165,11 +189,12 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
         {mode === "keyboard" ? (
           <form onSubmit={handleSubmit}>
             <input
+              data-guide="write"
               className={`w-full border rounded-lg px-3 py-2 text-sm text-gray-800 dark:text-neutral-100 bg-gray-50 dark:bg-neutral-700/50 focus:outline-none focus:ring-2 transition ${
                 feedback === "wrong"
                   ? "border-red-400 focus:ring-red-300"
                   : feedback === "correct"
-                    ? "border-green-400 focus:ring-green-300"
+                    ? "border-lime-300/60 focus:ring-lime-300/60"
                     : "border-gray-300 dark:border-neutral-600 focus:ring-indigo-300 dark:focus:ring-indigo-500"
               }`}
               placeholder={`Ketik "${item.word}"`}
@@ -185,11 +210,12 @@ export const CustomWordCard: React.FC<CustomWordCardProps> = ({ item, onDelete, 
         )}
 
         <p
-          className={`mt-1.5 h-4 text-xs font-medium transition-opacity ${
-            feedback ? "opacity-100" : "opacity-0"
-          } ${feedback === "correct" ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}
+          className={`mt-1.5 h-4 text-xs font-medium ${
+            feedback === "correct" ? "text-lime-600 dark:text-lime-400" : "text-red-600 dark:text-red-400"
+          }`}
         >
-          {feedback === "correct" ? "Benar" : "Belum tepat, coba lagi."}
+          {feedback === "correct" && "Benar"}
+          {feedback === "wrong" && "Belum tepat, coba lagi."}
         </p>
       </div>
     </div>

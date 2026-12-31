@@ -107,7 +107,8 @@ button:hover .shine {
 }
 
 /* 🌟 Efek ikon saat hover */
-button:hover .sparkle-icon {
+button:hover .sparkle-icon,
+a:hover .sparkle-icon {
   transform: rotate(15deg) scale(1.3);
   filter: drop-shadow(0 0 10px rgba(167, 139, 250, 0.527));
   animation: sparkle-pulse 1s ease-in-out infinite alternate;
@@ -184,4 +185,16 @@ a:hover .shine {
 }
 .shake-x {
   animation: shake-x 0.4s ease-in-out;
+}
+
+/* Popup "Cara pakai": kolom yang sedang "diklik" kursor demo, dan riak kliknya */
+[data-guide-focus] {
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.45) !important;
+}
+@keyframes guide-click {
+  from { opacity: 0.6; transform: scale(0.3); }
+  to { opacity: 0; transform: scale(1.6); }
+}
+.guide-click {
+  animation: guide-click 0.5s ease-out forwards;
 }

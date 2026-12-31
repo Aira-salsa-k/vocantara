@@ -14,13 +14,18 @@ const FAILED_RESULTS = new Set(["Terjemahan gagal", "Tidak ditemukan"]);
 interface AddWordFormProps {
   onAdd: (entry: NewCustomWord) => Promise<void>;
   isDuplicate: (word: string) => boolean;
+  /** Guide demo: use this canned translation (no network) and leave the user's saved settings alone. */
+  demoTranslation?: string;
 }
 
-export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) => {
+export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate, demoTranslation }) => {
+  const demo = demoTranslation !== undefined;
+  const wordId = demo ? "demo-add-word" : "add-word";
+  const meaningId = demo ? "demo-add-meaning" : "add-meaning";
   const [word, setWord] = useState("");
   const [meaning, setMeaning] = useState("");
   const [autoTranslate, setAutoTranslate] = useState(
-    () => localStorage.getItem(AUTO_TRANSLATE_KEY) !== "false",
+    () => demo || localStorage.getItem(AUTO_TRANSLATE_KEY) !== "false",
   );
   const [translating, setTranslating] = useState(false);
   const [notice, setNotice] = useState("");
@@ -28,7 +33,7 @@ export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) 
   const [error, setError] = useState("");
   const [savedWord, setSavedWord] = useState("");
   const [mode, setMode] = useState<"keyboard" | "pen">(() =>
-    localStorage.getItem(INPUT_MODE_KEY) === "pen" ? "pen" : "keyboard",
+    !demo && localStorage.getItem(INPUT_MODE_KEY) === "pen" ? "pen" : "keyboard",
   );
   /** Pen candidates per field, so a misread word can be swapped with one tap. */
   const [candidates, setCandidates] = useState<{ word: string[]; meaning: string[] }>({ word: [], meaning: [] });
@@ -46,8 +51,8 @@ export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) 
   const wordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    localStorage.setItem(AUTO_TRANSLATE_KEY, String(autoTranslate));
-  }, [autoTranslate]);
+    if (!demo) localStorage.setItem(AUTO_TRANSLATE_KEY, String(autoTranslate));
+  }, [autoTranslate, demo]);
 
   const validationError = (w: string, m: string): string => {
     if (!w.trim() || !m.trim()) return "Kata dan artinya wajib diisi.";
@@ -64,7 +69,10 @@ export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) 
     setTranslating(true);
     setNotice("");
     try {
-      const toIndo = await translateWordService(trimmed);
+      const toIndo =
+        demoTranslation !== undefined
+          ? await new Promise<string>((resolve) => setTimeout(() => resolve(demoTranslation), 600))
+          : await translateWordService(trimmed);
       if (stale()) return;
       if (FAILED_RESULTS.has(toIndo)) {
         setNotice("Terjemahan otomatis gagal, silakan isi arti secara manual.");
@@ -240,12 +248,13 @@ export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) 
 
       <div className="space-y-5">
         <div>
-          <label htmlFor="add-word" className="text-sm font-medium text-gray-700 dark:text-neutral-300">
+          <label htmlFor={wordId} className="text-sm font-medium text-gray-700 dark:text-neutral-300">
             Kata atau frasa (bahasa Inggris)
           </label>
           {mode === "keyboard" ? (
             <input
-            id="add-word"
+            id={wordId}
+            data-guide="word"
             ref={wordInputRef}
             className={`${inputClass} mt-1.5`}
             value={word}
@@ -288,7 +297,7 @@ export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) 
         </div>
 
         <div>
-          <label htmlFor="add-meaning" className="text-sm font-medium text-gray-700 dark:text-neutral-300 flex items-center gap-1.5">
+          <label htmlFor={meaningId} className="text-sm font-medium text-gray-700 dark:text-neutral-300 flex items-center gap-1.5">
             Arti (bahasa Indonesia)
             {translating && <Loader2 className="w-3 h-3 animate-spin text-gray-400" />}
             {mode === "pen" && (
@@ -305,7 +314,8 @@ export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) 
           {mode === "keyboard" ? (
           <div className="flex gap-2 mt-1.5">
             <input
-              id="add-meaning"
+              id={meaningId}
+              data-guide="meaning"
               className={inputClass}
               value={meaning}
               onChange={(e) => {
@@ -368,6 +378,7 @@ export const AddWordForm: React.FC<AddWordFormProps> = ({ onAdd, isDuplicate }) 
 
       <button
         type="submit"
+        data-guide="save"
         disabled={saving}
         className="relative overflow-hidden mt-5 w-full h-11 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
       >

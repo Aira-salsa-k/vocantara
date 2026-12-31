@@ -31,7 +31,7 @@ export const HomeFooter: React.FC = () => {
                 href="mailto:aira.kusumadew@gmail.com"
                 className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
               >
-                nadanta.techdev@gmail.com
+                aira.kusumadew@gmail.com
               </a>
             </p>
             <div className="flex items-center gap-1.5 text-gray-500 dark:text-neutral-400">

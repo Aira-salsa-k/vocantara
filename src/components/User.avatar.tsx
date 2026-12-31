@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { auth } from "../firebase"; // pastikan path sudah benar
-import { signOut } from "firebase/auth"; // jika pakai firebase auth
+import { signOut, type User } from "firebase/auth"; // jika pakai firebase auth
 import React from "react";
 import { Link } from "react-router-dom";
+import { X } from "lucide-react";
+import { DeleteAccountDialog } from "./DeleteAccountDialog";
 
 export default function UserAvatar() {
 	const [showPopup, setShowPopup] = useState(false);
+	// Disimpan di state: dialog tetap tampil setelah akunnya terhapus
+	const [userToDelete, setUserToDelete] = useState<User | null>(null);
 
 	const handleToggle = () => setShowPopup(!showPopup);
 	const handleClose = () => setShowPopup(false);
@@ -89,16 +93,36 @@ export default function UserAvatar() {
 											<span>Sign Out</span>
 										</button>
 									</div>
+									<div className="mt-4 pt-3 border-t border-gray-200 dark:border-neutral-700">
+										<button
+											onClick={() => {
+												setUserToDelete(auth.currentUser);
+												setShowPopup(false);
+											}}
+											className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+										>
+											Hapus akun
+										</button>
+									</div>
 								</div>
 							</>
 						)}
 					</div>
 				) : (
-					<Link to="/login" className="text-sm text-red-500 font-semibold hover:underline">
-						Belum Login
+					<Link
+						to="/login"
+						className="inline-flex items-center gap-2 h-[38px] pl-2.5 pr-4 rounded-full text-sm font-semibold text-gray-700 dark:text-neutral-200 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-neutral-50 dark:hover:bg-indigo-900/50 transition-all hover:scale-105 active:scale-95"
+					>
+						<span className="w-5 h-5 inline-flex items-center justify-center rounded-full bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400" aria-hidden="true">
+							<X className="w-3 h-3" strokeWidth={3} />
+						</span>
+						<span><span className="hidden sm:inline">Belum login? </span>Masuk</span>
 					</Link>
 				)}
 			</div>
+			{userToDelete && (
+				<DeleteAccountDialog user={userToDelete} onClose={() => setUserToDelete(null)} />
+			)}
 		</>
 	);
 }

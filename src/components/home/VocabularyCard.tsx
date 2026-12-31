@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Copy, Check } from "lucide-react";
+import { X, Copy, Check, Languages, Quote } from "lucide-react";
 import { Vocabulary, FilterInfo } from "../../types/vocabulary";
 
 interface VocabularyCardProps {
@@ -25,6 +25,29 @@ export const VocabularyCard: React.FC<VocabularyCardProps> = ({
 }) => {
   const isBlocked = filterInfo?.isBlocked;
   const [copied, setCopied] = useState(false);
+
+  const translateRows = [
+    {
+      type: "word" as const,
+      text: item.word,
+      label: "Translate Word",
+      Icon: Languages,
+      buttonClass:
+        "text-indigo-700/85 dark:text-indigo-300/85 hover:text-indigo-700 dark:hover:text-indigo-300 bg-indigo-500/[0.07] dark:bg-indigo-400/[0.08] hover:bg-indigo-500/[0.12] dark:hover:bg-indigo-400/[0.14]",
+    },
+    ...(item.example
+      ? [
+          {
+            type: "example" as const,
+            text: item.example,
+            label: "Translate Example",
+            Icon: Quote,
+            buttonClass:
+              "text-yellow-800/85 dark:text-yellow-300/85 hover:text-yellow-800 dark:hover:text-yellow-300 bg-yellow-400/[0.14] dark:bg-yellow-400/[0.08] hover:bg-yellow-400/25 dark:hover:bg-yellow-400/[0.14]",
+          },
+        ]
+      : []),
+  ];
 
   const handleCopy = async () => {
     const pos = item.partOfSpeech || (item.word.includes(" ") ? "phrase" : "vocabulary");
@@ -134,36 +157,29 @@ export const VocabularyCard: React.FC<VocabularyCardProps> = ({
         </div>
 
         {!isBlocked && (
-          <div className="mt-4">
-            <button
-              className="px-3 py-1 text-xs rounded-md bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 transition disabled:opacity-50"
-              onClick={() => onTranslatePart(item.id, item.word, "word")}
-              disabled={!!translating[item.id]?.word}
-            >
-              {translating[item.id]?.word ? "Translating..." : "Translate Word"}
-            </button>
-            {translations[item.id]?.word && (
-              <div className="mt-2 text-xs text-gray-700 dark:text-neutral-300 bg-gray-100 dark:bg-neutral-700 rounded px-2 py-1">
-                {translations[item.id].word}
-              </div>
-            )}
-
-            {item.example && (
-              <>
-                <button
-                  className="px-3 py-1 text-xs rounded-md bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-semibold hover:bg-green-100 dark:hover:bg-green-900/50 transition mt-2 disabled:opacity-50"
-                  onClick={() => onTranslatePart(item.id, item.example, "example")}
-                  disabled={!!translating[item.id]?.example}
-                >
-                  {translating[item.id]?.example ? "Translating..." : "Translate Example"}
-                </button>
-                {translations[item.id]?.example && (
-                  <div className="mt-2 text-xs text-gray-700 dark:text-neutral-300 bg-gray-100 dark:bg-neutral-700 rounded px-2 py-1">
-                    {translations[item.id].example}
-                  </div>
-                )}
-              </>
-            )}
+          <div className="mt-4 rounded-lg border border-indigo-500/10 dark:border-indigo-400/10 divide-y divide-indigo-500/10 dark:divide-indigo-400/10 overflow-hidden">
+            {translateRows.map(({ type, text, label, Icon, buttonClass }) => {
+              const loading = !!translating[item.id]?.[type];
+              const translation = translations[item.id]?.[type];
+              return (
+                <div key={type}>
+                  <button
+                    type="button"
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold transition disabled:opacity-50 ${buttonClass}`}
+                    onClick={() => onTranslatePart(item.id, text, type)}
+                    disabled={loading}
+                  >
+                    <Icon size={15} className="shrink-0" aria-hidden="true" />
+                    {loading ? "Translating..." : label}
+                  </button>
+                  {translation && (
+                    <p className="pop-in pl-[37px] pr-3 py-2 text-sm text-gray-700 dark:text-neutral-200 break-words">
+                      {translation}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 

@@ -41,11 +41,17 @@ export const addProgressWordsToBatch = (batch: WriteBatch, uid: string, words: s
   );
 };
 
+/** Accounts being deleted: the migration must not write their summary back. */
+const migrationPaused = new Set<string>();
+export const pauseMigration = (uid: string) => void migrationPaused.add(uid);
+export const resumeMigration = (uid: string) => void migrationPaused.delete(uid);
+
 /**
  * One-time migration: builds the summary from the old `sentencePractices` history.
  * Idempotent (arrayUnion + deterministic legacyScore), so a rerun or two tabs racing is harmless.
  */
 export const migrateLegacyProgress = async (uid: string) => {
+  if (migrationPaused.has(uid)) return;
   const snap = await getDocs(query(collection(db, LEGACY_COLLECTION), where("userId", "==", uid)));
   const words: string[] = [];
   let legacyScore = 0;
@@ -58,6 +64,7 @@ export const migrateLegacyProgress = async (uid: string) => {
     }
   });
   const unique = normalize(words);
+  if (migrationPaused.has(uid)) return;
   await setDoc(
     progressRef(uid),
     {
