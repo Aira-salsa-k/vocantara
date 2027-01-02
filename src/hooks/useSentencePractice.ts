@@ -136,7 +136,7 @@ export const useSentencePractice = (user: any, vocabulary: Vocabulary[]) => {
           text: "Keren banget! Agar latihan ini tersimpan dan kamu bisa naik level, yuk bikin akun atau login ke Vocantara!",
           icon: "success",
           showCancelButton: true,
-          confirmButtonColor: "#4f46e5",
+          confirmButtonColor: "var(--color-indigo-600)",
           cancelButtonColor: "#9ca3af",
           confirmButtonText: "Login & Simpan",
           cancelButtonText: "Nanti Saja",

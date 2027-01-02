@@ -8,6 +8,15 @@
   --font-sans: 'Onest', ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Indigo gelap khas Vocantara. Mode gelap tetap memakai indigo bawaan Tailwind supaya terbaca. */
+:root:not(.dark) {
+  --color-indigo-400: #6366f1;
+  --color-indigo-500: #4338ca;
+  --color-indigo-600: #312e81;
+  --color-indigo-700: #2a2770;
+  --color-indigo-800: #1e1b4b;
+}
+
 body {
   font-family: var(--font-sans);
 }

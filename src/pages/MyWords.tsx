@@ -61,7 +61,7 @@ export const MyWords = () => {
           showCancelButton: true,
           confirmButtonText: "Login",
           cancelButtonText: "Nanti saja",
-          confirmButtonColor: "#4f46e5",
+          confirmButtonColor: "var(--color-indigo-600)",
         });
         if (result.isConfirmed) navigate("/login");
       }
